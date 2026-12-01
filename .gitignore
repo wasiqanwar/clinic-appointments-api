@@ -1,0 +1,36 @@
+# Dependencies and build output
+node_modules/
+dist/
+build/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+
+# Environment and secrets
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Logs and OS
+logs/
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Test and tool caches
+.turbo/
+.eslintcache
+.cache/
+tmp/
+temp/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# Optional local Docker volumes
+data/
