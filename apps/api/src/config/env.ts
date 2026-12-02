@@ -17,6 +17,22 @@ export class EnvironmentVariables {
   @MinLength(1)
   REDIS_URL!: string;
 
+  @IsString()
+  @MinLength(16)
+  JWT_ACCESS_SECRET!: string;
+
+  @IsString()
+  @MinLength(16)
+  JWT_REFRESH_SECRET!: string;
+
+  @IsString()
+  @IsOptional()
+  JWT_ACCESS_TTL = "15m";
+
+  @IsString()
+  @IsOptional()
+  JWT_REFRESH_TTL = "7d";
+
   @IsInt()
   @Min(1)
   @IsOptional()
