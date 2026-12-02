@@ -19,6 +19,7 @@
     "start:api": "npm run start:dev -w apps/api"
   },
   "allowScripts": {
-    "bcrypt@6.0.0": true
+    "bcrypt@6.0.0": true,
+    "mongodb-memory-server@10.4.3": true
   }
 }
