@@ -4,6 +4,8 @@ import { MongooseModule } from "@nestjs/mongoose";
 import { validateEnv } from "./config/env";
 import { RedisModule } from "./common/redis/redis.module";
 import { HealthModule } from "./health/health.module";
+import { UsersModule } from "./users/users.module";
+import { AuthModule } from "./auth/auth.module";
 
 @Module({
   imports: [
@@ -19,6 +21,8 @@ import { HealthModule } from "./health/health.module";
     }),
     RedisModule,
     HealthModule,
+    UsersModule,
+    AuthModule,
   ],
 })
 export class AppModule {}
