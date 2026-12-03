@@ -1,9 +1,18 @@
-import { Body, Controller, Get, Post, UseGuards } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  NotFoundException,
+  Param,
+  Post,
+  UseGuards,
+} from "@nestjs/common";
 import { ClinicsService } from "./clinics.service";
 import { CreateClinicDto } from "./dto/create-clinic.dto";
 import { CurrentUser } from "../common/decorators/current-user.decorator";
-import { UserAccessPayload } from "../common/tokens";
+import { AccessPayload, ClinicAccessPayload, UserAccessPayload } from "../common/tokens";
 import { UserTokenGuard } from "../common/guards/user-token.guard";
+import { ClinicGuard } from "../common/guards/clinic.guard";
 
 @Controller("clinics")
 export class ClinicsController {
@@ -19,5 +28,18 @@ export class ClinicsController {
   @Get()
   list(@CurrentUser() user: UserAccessPayload) {
     return this.clinics.listForUser(user.sub);
+  }
+
+  @UseGuards(ClinicGuard)
+  @Get(":id")
+  get(@CurrentUser() user: ClinicAccessPayload, @Param("id") id: string) {
+    this.assertSameClinic(user, id);
+    return this.clinics.get(id);
+  }
+
+  private assertSameClinic(user: AccessPayload, id: string): void {
+    if (user.typ !== "clinic" || user.clinicId !== id) {
+      throw new NotFoundException("Clinic not found");
+    }
   }
 }

@@ -8,8 +8,14 @@ import { JwtService } from "@nestjs/jwt";
 import * as bcrypt from "bcrypt";
 import { randomUUID } from "crypto";
 import { RedisService } from "../common/redis/redis.service";
-import { RefreshPayload, UserAccessPayload } from "../common/tokens";
+import {
+  ClinicAccessPayload,
+  RefreshPayload,
+  UserAccessPayload,
+} from "../common/tokens";
+import { Role } from "../common/roles";
 import { UsersService } from "../users/users.service";
+import { MembersService } from "../members/members.service";
 import { RegisterDto } from "./dto/register.dto";
 import { LoginDto } from "./dto/login.dto";
 
@@ -19,6 +25,7 @@ const REFRESH_PREFIX = "refresh:";
 export class AuthService {
   constructor(
     private readonly users: UsersService,
+    private readonly members: MembersService,
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
     private readonly redis: RedisService,
@@ -71,6 +78,25 @@ export class AuthService {
     } catch {
       // Expired or invalid tokens are treated as already logged out.
     }
+  }
+
+  async issueClinicToken(userId: string, email: string, clinicId: string) {
+    const membership = await this.members.findActive(clinicId, userId);
+    if (!membership) {
+      throw new UnauthorizedException("You are not an active member of this clinic");
+    }
+    const payload: ClinicAccessPayload = {
+      typ: "clinic",
+      sub: userId,
+      email,
+      clinicId,
+      role: membership.role as Role,
+    };
+    const accessToken = await this.jwt.signAsync(payload, {
+      secret: this.config.getOrThrow<string>("JWT_ACCESS_SECRET"),
+      expiresIn: this.ttlSeconds(this.config.get<string>("JWT_ACCESS_TTL") ?? "15m"),
+    });
+    return { accessToken, clinicId, role: membership.role };
   }
 
   private async issueUserTokens(userId: string, email: string) {

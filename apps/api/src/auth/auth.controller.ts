@@ -1,9 +1,12 @@
-import { Body, Controller, Post } from "@nestjs/common";
+import { Body, Controller, Param, Post, UseGuards } from "@nestjs/common";
 import { AuthService } from "./auth.service";
 import { RegisterDto } from "./dto/register.dto";
 import { LoginDto } from "./dto/login.dto";
 import { RefreshDto } from "./dto/refresh.dto";
 import { Public } from "../common/decorators/public.decorator";
+import { CurrentUser } from "../common/decorators/current-user.decorator";
+import { UserTokenGuard } from "../common/guards/user-token.guard";
+import { UserAccessPayload } from "../common/tokens";
 
 @Controller("auth")
 export class AuthController {
@@ -32,5 +35,14 @@ export class AuthController {
   async logout(@Body() dto: RefreshDto) {
     await this.auth.logout(dto.refreshToken);
     return { ok: true };
+  }
+
+  @UseGuards(UserTokenGuard)
+  @Post("clinic/:clinicId")
+  issueClinicToken(
+    @CurrentUser() user: UserAccessPayload,
+    @Param("clinicId") clinicId: string,
+  ) {
+    return this.auth.issueClinicToken(user.sub, user.email, clinicId);
   }
 }

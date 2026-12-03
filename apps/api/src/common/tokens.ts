@@ -1,3 +1,5 @@
+import { Role } from "./roles";
+
 export type UserAccessPayload = {
   typ: "user";
   sub: string;
@@ -9,7 +11,7 @@ export type ClinicAccessPayload = {
   sub: string;
   email: string;
   clinicId: string;
-  role: string;
+  role: Role;
 };
 
 export type RefreshPayload = {
