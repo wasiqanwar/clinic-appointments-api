@@ -9,6 +9,8 @@ import { JwtAuthGuard } from "./common/guards/jwt-auth.guard";
 import { HealthModule } from "./health/health.module";
 import { UsersModule } from "./users/users.module";
 import { AuthModule } from "./auth/auth.module";
+import { ClinicsModule } from "./clinics/clinics.module";
+import { MembersModule } from "./members/members.module";
 
 @Module({
   imports: [
@@ -27,6 +29,8 @@ import { AuthModule } from "./auth/auth.module";
     HealthModule,
     UsersModule,
     AuthModule,
+    ClinicsModule,
+    MembersModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: JwtAuthGuard }],
 })
