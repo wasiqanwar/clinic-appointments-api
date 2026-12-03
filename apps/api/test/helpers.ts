@@ -4,6 +4,7 @@ import { MongoMemoryServer } from "mongodb-memory-server";
 import Redis from "ioredis";
 import request from "supertest";
 import { AppModule } from "../src/app.module";
+import { Role } from "../src/common/roles";
 
 let mongo: MongoMemoryServer;
 
@@ -72,4 +73,42 @@ export async function loginUser(
     .send({ email, password })
     .expect(201);
   return response.body as UserTokens;
+}
+
+export async function createClinic(
+  app: INestApplication,
+  accessToken: string,
+  name: string,
+) {
+  const response = await request(app.getHttpServer())
+    .post("/clinics")
+    .set("Authorization", `Bearer ${accessToken}`)
+    .send({ name })
+    .expect(201);
+  return response.body as { _id?: string; id?: string; name: string };
+}
+
+export function clinicIdOf(clinic: { _id?: string | { toString(): string }; id?: string }): string {
+  if (typeof clinic.id === "string" && clinic.id.length > 0) {
+    return clinic.id;
+  }
+  if (typeof clinic._id === "string") {
+    return clinic._id;
+  }
+  if (clinic._id) {
+    return clinic._id.toString();
+  }
+  throw new Error("Document is missing an id");
+}
+
+export async function clinicToken(
+  app: INestApplication,
+  userAccessToken: string,
+  clinicId: string,
+): Promise<{ accessToken: string; role: Role; clinicId: string }> {
+  const response = await request(app.getHttpServer())
+    .post(`/auth/clinic/${clinicId}`)
+    .set("Authorization", `Bearer ${userAccessToken}`)
+    .expect(201);
+  return response.body;
 }
