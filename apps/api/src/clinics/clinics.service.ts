@@ -1,15 +1,21 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import {
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
 import { Model, Types } from "mongoose";
 import { Clinic, ClinicDocument } from "./clinic.schema";
 import { MembersService } from "../members/members.service";
+import { AuditService } from "../audit/audit.service";
 import { CreateClinicDto } from "./dto/create-clinic.dto";
+import { UpdateClinicDto } from "./dto/update-clinic.dto";
 
 @Injectable()
 export class ClinicsService {
   constructor(
     @InjectModel(Clinic.name) private readonly clinics: Model<ClinicDocument>,
     private readonly members: MembersService,
+    private readonly audit: AuditService,
   ) {}
 
   async create(userId: string, dto: CreateClinicDto) {
@@ -20,6 +26,14 @@ export class ClinicsService {
       createdBy: new Types.ObjectId(userId),
     });
     await this.members.createOwner(clinic.id as string, userId);
+    await this.audit.write({
+      clinicId: clinic.id as string,
+      actorId: userId,
+      action: "clinic.created",
+      resourceType: "clinic",
+      resourceId: clinic.id as string,
+      metadata: { name: clinic.name },
+    });
     return clinic;
   }
 
@@ -53,6 +67,34 @@ export class ClinicsService {
       throw new NotFoundException("Clinic not found");
     }
     return clinic;
+  }
+
+  async update(clinicId: string, actorId: string, dto: UpdateClinicDto) {
+    const clinic = await this.get(clinicId);
+    clinic.name = dto.name.trim();
+    await clinic.save();
+    await this.audit.write({
+      clinicId,
+      actorId,
+      action: "clinic.updated",
+      resourceType: "clinic",
+      resourceId: clinicId,
+      metadata: { name: clinic.name },
+    });
+    return clinic;
+  }
+
+  async softDelete(clinicId: string, actorId: string): Promise<void> {
+    const clinic = await this.get(clinicId);
+    clinic.set("deletedAt", new Date());
+    await clinic.save();
+    await this.audit.write({
+      clinicId,
+      actorId,
+      action: "clinic.deleted",
+      resourceType: "clinic",
+      resourceId: clinicId,
+    });
   }
 
   private async uniqueSlug(name: string): Promise<string> {

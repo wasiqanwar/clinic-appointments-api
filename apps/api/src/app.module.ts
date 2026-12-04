@@ -12,6 +12,8 @@ import { UsersModule } from "./users/users.module";
 import { AuthModule } from "./auth/auth.module";
 import { ClinicsModule } from "./clinics/clinics.module";
 import { MembersModule } from "./members/members.module";
+import { AuditModule } from "./audit/audit.module";
+import { RealtimeModule } from "./realtime/realtime.module";
 
 @Module({
   imports: [
@@ -45,6 +47,8 @@ import { MembersModule } from "./members/members.module";
     AuthModule,
     ClinicsModule,
     MembersModule,
+    AuditModule,
+    RealtimeModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: JwtAuthGuard }],
 })

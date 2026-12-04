@@ -10,6 +10,8 @@ import { Model, Types } from "mongoose";
 import { Membership, MembershipDocument } from "./membership.schema";
 import { Role } from "../common/roles";
 import { UsersService } from "../users/users.service";
+import { AuditService } from "../audit/audit.service";
+import { RealtimeService } from "../realtime/realtime.service";
 import { CreateInviteDto } from "./dto/create-invite.dto";
 
 const INVITE_TTL_MS = 1000 * 60 * 60 * 24 * 7;
@@ -20,6 +22,8 @@ export class MembersService {
     @InjectModel(Membership.name)
     private readonly memberships: Model<MembershipDocument>,
     private readonly users: UsersService,
+    private readonly audit: AuditService,
+    private readonly realtime: RealtimeService,
   ) {}
 
   async createOwner(clinicId: string, userId: string): Promise<MembershipDocument> {
@@ -68,7 +72,7 @@ export class MembersService {
     }));
   }
 
-  async invite(clinicId: string, dto: CreateInviteDto) {
+  async invite(clinicId: string, actorId: string, dto: CreateInviteDto) {
     if (dto.role === "owner") {
       throw new BadRequestException("Invite a new member as admin, then transfer ownership");
     }
@@ -107,6 +111,21 @@ export class MembersService {
       });
     }
 
+    await this.audit.write({
+      clinicId,
+      actorId,
+      action: "member.invited",
+      resourceType: "membership",
+      resourceId: membership.id as string,
+      metadata: { email, role: dto.role },
+    });
+    this.realtime.emitMemberChanged(clinicId, {
+      type: "member.invited",
+      membershipId: membership.id as string,
+      email,
+      role: dto.role,
+    });
+
     return {
       id: membership.id as string,
       email,
@@ -139,9 +158,25 @@ export class MembersService {
     membership.inviteExpiresAt = undefined;
     await membership.save();
 
+    const clinicId = membership.clinicId.toString();
+    await this.audit.write({
+      clinicId,
+      actorId: userId,
+      action: "member.accepted",
+      resourceType: "membership",
+      resourceId: membership.id as string,
+      metadata: { email: membership.email, role: membership.role },
+    });
+    this.realtime.emitMemberChanged(clinicId, {
+      type: "member.accepted",
+      membershipId: membership.id as string,
+      email: membership.email,
+      role: membership.role,
+    });
+
     return {
       id: membership.id as string,
-      clinicId: membership.clinicId.toString(),
+      clinicId,
       role: membership.role,
       status: membership.status,
     };
@@ -149,6 +184,7 @@ export class MembersService {
 
   async changeRole(
     clinicId: string,
+    actorId: string,
     userId: string,
     role: Role,
   ): Promise<MembershipDocument> {
@@ -156,12 +192,27 @@ export class MembersService {
     if (membership.role === "owner" && role !== "owner") {
       await this.assertNotLastOwner(clinicId, membership.id as string);
     }
+    const previous = membership.role;
     membership.role = role;
     await membership.save();
+    await this.audit.write({
+      clinicId,
+      actorId,
+      action: "member.role_changed",
+      resourceType: "membership",
+      resourceId: membership.id as string,
+      metadata: { userId, from: previous, to: role },
+    });
+    this.realtime.emitMemberChanged(clinicId, {
+      type: "member.role_changed",
+      membershipId: membership.id as string,
+      userId,
+      role,
+    });
     return membership;
   }
 
-  async remove(clinicId: string, userId: string): Promise<void> {
+  async remove(clinicId: string, actorId: string, userId: string): Promise<void> {
     const membership = await this.memberships
       .findOne({
         clinicId: new Types.ObjectId(clinicId),
@@ -175,6 +226,19 @@ export class MembersService {
       await this.assertNotLastOwner(clinicId, membership.id as string);
     }
     await membership.deleteOne();
+    await this.audit.write({
+      clinicId,
+      actorId,
+      action: "member.removed",
+      resourceType: "membership",
+      resourceId: membership.id as string,
+      metadata: { userId, email: membership.email, role: membership.role },
+    });
+    this.realtime.emitMemberChanged(clinicId, {
+      type: "member.removed",
+      membershipId: membership.id as string,
+      userId,
+    });
   }
 
   async requireActiveMember(clinicId: string, userId: string): Promise<MembershipDocument> {

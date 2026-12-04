@@ -37,7 +37,7 @@ export class MembersController {
   @RequirePermissions(PERMISSIONS.MEMBERS_INVITE)
   @Post("members/invites")
   invite(@CurrentUser() user: ClinicAccessPayload, @Body() dto: CreateInviteDto) {
-    return this.members.invite(user.clinicId, dto);
+    return this.members.invite(user.clinicId, user.sub, dto);
   }
 
   @UseGuards(UserTokenGuard)
@@ -57,7 +57,7 @@ export class MembersController {
     @Param("userId") userId: string,
     @Body() dto: UpdateRoleDto,
   ) {
-    return this.members.changeRole(user.clinicId, userId, dto.role);
+    return this.members.changeRole(user.clinicId, user.sub, userId, dto.role);
   }
 
   @UseGuards(ClinicGuard, PermissionsGuard)
@@ -67,7 +67,7 @@ export class MembersController {
     @CurrentUser() user: ClinicAccessPayload,
     @Param("userId") userId: string,
   ) {
-    await this.members.remove(user.clinicId, userId);
+    await this.members.remove(user.clinicId, user.sub, userId);
     return { ok: true };
   }
 }
