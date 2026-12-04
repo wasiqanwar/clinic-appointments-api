@@ -2,6 +2,7 @@ import { Module } from "@nestjs/common";
 import { MongooseModule } from "@nestjs/mongoose";
 import { Membership, MembershipSchema } from "./membership.schema";
 import { MembersService } from "./members.service";
+import { MembersController } from "./members.controller";
 import { UsersModule } from "../users/users.module";
 
 @Module({
@@ -9,6 +10,7 @@ import { UsersModule } from "../users/users.module";
     MongooseModule.forFeature([{ name: Membership.name, schema: MembershipSchema }]),
     UsersModule,
   ],
+  controllers: [MembersController],
   providers: [MembersService],
   exports: [MembersService],
 })

@@ -13,6 +13,9 @@ import { CurrentUser } from "../common/decorators/current-user.decorator";
 import { AccessPayload, ClinicAccessPayload, UserAccessPayload } from "../common/tokens";
 import { UserTokenGuard } from "../common/guards/user-token.guard";
 import { ClinicGuard } from "../common/guards/clinic.guard";
+import { PermissionsGuard } from "../common/guards/permissions.guard";
+import { RequirePermissions } from "../common/decorators/permissions.decorator";
+import { PERMISSIONS } from "../common/permissions";
 
 @Controller("clinics")
 export class ClinicsController {
@@ -30,7 +33,8 @@ export class ClinicsController {
     return this.clinics.listForUser(user.sub);
   }
 
-  @UseGuards(ClinicGuard)
+  @UseGuards(ClinicGuard, PermissionsGuard)
+  @RequirePermissions(PERMISSIONS.CLINIC_READ)
   @Get(":id")
   get(@CurrentUser() user: ClinicAccessPayload, @Param("id") id: string) {
     this.assertSameClinic(user, id);

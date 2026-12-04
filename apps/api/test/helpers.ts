@@ -112,3 +112,30 @@ export async function clinicToken(
     .expect(201);
   return response.body;
 }
+
+export async function inviteAndAccept(
+  app: INestApplication,
+  ownerClinicToken: string,
+  clinicId: string,
+  person: { name: string; email: string; role: Role },
+): Promise<{ userToken: string; clinicAccess: string; userId: string }> {
+  const tokens = await registerUser(app, person.name, person.email);
+  const invite = await request(app.getHttpServer())
+    .post("/members/invites")
+    .set("Authorization", `Bearer ${ownerClinicToken}`)
+    .send({ email: person.email, role: person.role })
+    .expect(201);
+  await request(app.getHttpServer())
+    .post(`/invites/${invite.body.token}/accept`)
+    .set("Authorization", `Bearer ${tokens.accessToken}`)
+    .expect(201);
+  const scoped = await clinicToken(app, tokens.accessToken, clinicId);
+  const members = await request(app.getHttpServer())
+    .get("/members")
+    .set("Authorization", `Bearer ${ownerClinicToken}`)
+    .expect(200);
+  const member = members.body.find(
+    (item: { email: string }) => item.email === person.email.toLowerCase(),
+  ) as { userId: string };
+  return { userToken: tokens.accessToken, clinicAccess: scoped.accessToken, userId: member.userId };
+}
