@@ -8,6 +8,7 @@ import {
   Post,
   UseGuards,
 } from "@nestjs/common";
+import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { MembersService } from "./members.service";
 import { CreateInviteDto } from "./dto/create-invite.dto";
 import { UpdateRoleDto } from "./dto/update-role.dto";
@@ -19,6 +20,8 @@ import { PERMISSIONS } from "../common/permissions";
 import { CurrentUser } from "../common/decorators/current-user.decorator";
 import { ClinicAccessPayload, UserAccessPayload } from "../common/tokens";
 
+@ApiTags("members")
+@ApiBearerAuth()
 @Controller()
 export class MembersController {
   constructor(private readonly members: MembersService) {}

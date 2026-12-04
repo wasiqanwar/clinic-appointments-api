@@ -1,4 +1,5 @@
 import { Body, Controller, Param, Post, UseGuards } from "@nestjs/common";
+import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { AuthService } from "./auth.service";
 import { RegisterDto } from "./dto/register.dto";
 import { LoginDto } from "./dto/login.dto";
@@ -8,6 +9,7 @@ import { CurrentUser } from "../common/decorators/current-user.decorator";
 import { UserTokenGuard } from "../common/guards/user-token.guard";
 import { UserAccessPayload } from "../common/tokens";
 
+@ApiTags("auth")
 @Controller("auth")
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
@@ -37,6 +39,7 @@ export class AuthController {
     return { ok: true };
   }
 
+  @ApiBearerAuth()
   @UseGuards(UserTokenGuard)
   @Post("clinic/:clinicId")
   issueClinicToken(

@@ -19,3 +19,4 @@ docker compose up --build
 
 - API: `http://localhost:3000`
 - Health: `http://localhost:3000/health`
+- Swagger: `http://localhost:3000/docs`

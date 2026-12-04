@@ -4,6 +4,7 @@ import { MongoMemoryServer } from "mongodb-memory-server";
 import Redis from "ioredis";
 import request from "supertest";
 import { AppModule } from "../src/app.module";
+import { configureApp } from "../src/configure-app";
 import { Role } from "../src/common/roles";
 
 let mongo: MongoMemoryServer;
@@ -14,6 +15,7 @@ export function applyTestEnv(overrides: Record<string, string> = {}): void {
   process.env.JWT_REFRESH_SECRET = "test-refresh-secret-32-chars-min";
   process.env.JWT_ACCESS_TTL = "15m";
   process.env.JWT_REFRESH_TTL = "7d";
+  process.env.WEB_ORIGIN = "http://localhost:3001";
   process.env.LOG_LEVEL = "silent";
   process.env.NODE_ENV = "test";
   Object.assign(process.env, overrides);
@@ -33,6 +35,7 @@ export async function startTestApp(
     imports: [AppModule],
   }).compile();
   const app = moduleRef.createNestApplication();
+  configureApp(app);
   await app.init();
   return app;
 }

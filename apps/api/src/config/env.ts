@@ -40,6 +40,10 @@ export class EnvironmentVariables {
 
   @IsString()
   @IsOptional()
+  WEB_ORIGIN = "http://localhost:3001";
+
+  @IsString()
+  @IsOptional()
   LOG_LEVEL = "info";
 
   @IsString()

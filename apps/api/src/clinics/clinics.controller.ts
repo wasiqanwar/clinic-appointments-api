@@ -7,6 +7,7 @@ import {
   Post,
   UseGuards,
 } from "@nestjs/common";
+import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { ClinicsService } from "./clinics.service";
 import { CreateClinicDto } from "./dto/create-clinic.dto";
 import { CurrentUser } from "../common/decorators/current-user.decorator";
@@ -17,6 +18,8 @@ import { PermissionsGuard } from "../common/guards/permissions.guard";
 import { RequirePermissions } from "../common/decorators/permissions.decorator";
 import { PERMISSIONS } from "../common/permissions";
 
+@ApiTags("clinics")
+@ApiBearerAuth()
 @Controller("clinics")
 export class ClinicsController {
   constructor(private readonly clinics: ClinicsService) {}

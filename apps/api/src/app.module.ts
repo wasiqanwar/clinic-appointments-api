@@ -3,6 +3,7 @@ import { ConfigModule, ConfigService } from "@nestjs/config";
 import { APP_GUARD } from "@nestjs/core";
 import { JwtModule } from "@nestjs/jwt";
 import { MongooseModule } from "@nestjs/mongoose";
+import { LoggerModule } from "nestjs-pino";
 import { validateEnv } from "./config/env";
 import { RedisModule } from "./common/redis/redis.module";
 import { JwtAuthGuard } from "./common/guards/jwt-auth.guard";
@@ -17,6 +18,19 @@ import { MembersModule } from "./members/members.module";
     ConfigModule.forRoot({
       isGlobal: true,
       validate: validateEnv,
+    }),
+    LoggerModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => ({
+        pinoHttp: {
+          level: config.get("LOG_LEVEL") ?? "info",
+          autoLogging: config.get("NODE_ENV") !== "test",
+          transport:
+            config.get("NODE_ENV") === "development"
+              ? { target: "pino-pretty", options: { singleLine: true } }
+              : undefined,
+        },
+      }),
     }),
     JwtModule.register({ global: true }),
     MongooseModule.forRootAsync({

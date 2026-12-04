@@ -1,8 +1,12 @@
+import { Logger } from "nestjs-pino";
 import { NestFactory } from "@nestjs/core";
 import { AppModule } from "./app.module";
+import { configureApp } from "./configure-app";
 
 async function bootstrap(): Promise<void> {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create(AppModule, { bufferLogs: true });
+  app.useLogger(app.get(Logger));
+  configureApp(app);
   const port = Number(process.env.PORT ?? 3000);
   await app.listen(port);
 }
