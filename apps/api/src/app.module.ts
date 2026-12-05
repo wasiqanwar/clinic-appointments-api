@@ -12,6 +12,8 @@ import { UsersModule } from "./users/users.module";
 import { AuthModule } from "./auth/auth.module";
 import { ClinicsModule } from "./clinics/clinics.module";
 import { MembersModule } from "./members/members.module";
+import { PatientsModule } from "./patients/patients.module";
+import { AppointmentsModule } from "./appointments/appointments.module";
 import { AuditModule } from "./audit/audit.module";
 import { RealtimeModule } from "./realtime/realtime.module";
 
@@ -49,6 +51,8 @@ import { RealtimeModule } from "./realtime/realtime.module";
     MembersModule,
     AuditModule,
     RealtimeModule,
+    PatientsModule,
+    AppointmentsModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: JwtAuthGuard }],
 })
