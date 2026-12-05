@@ -44,7 +44,7 @@ export async function stopTestApp(app: INestApplication): Promise<void> {
   try {
     await app.close();
   } catch {
-    // Ignore shutdown errors from open Redis connections in tests.
+    // The Socket.IO Redis adapter may already have closed its clients.
   }
   if (mongo) {
     await mongo.stop();
@@ -119,9 +119,9 @@ export async function clinicToken(
 export async function inviteAndAccept(
   app: INestApplication,
   ownerClinicToken: string,
-  clinicId: string,
+  ownerUserToken: string,
   person: { name: string; email: string; role: Role },
-): Promise<{ userToken: string; clinicAccess: string; userId: string }> {
+): Promise<{ tokens: UserTokens; clinicAccess: string }> {
   const tokens = await registerUser(app, person.name, person.email);
   const invite = await request(app.getHttpServer())
     .post("/members/invites")
@@ -132,13 +132,11 @@ export async function inviteAndAccept(
     .post(`/invites/${invite.body.token}/accept`)
     .set("Authorization", `Bearer ${tokens.accessToken}`)
     .expect(201);
+  const clinicId = (await request(app.getHttpServer())
+    .get("/clinics")
+    .set("Authorization", `Bearer ${tokens.accessToken}`)
+    .expect(200)).body[0].id as string;
   const scoped = await clinicToken(app, tokens.accessToken, clinicId);
-  const members = await request(app.getHttpServer())
-    .get("/members")
-    .set("Authorization", `Bearer ${ownerClinicToken}`)
-    .expect(200);
-  const member = members.body.find(
-    (item: { email: string }) => item.email === person.email.toLowerCase(),
-  ) as { userId: string };
-  return { userToken: tokens.accessToken, clinicAccess: scoped.accessToken, userId: member.userId };
+  void ownerUserToken;
+  return { tokens, clinicAccess: scoped.accessToken };
 }

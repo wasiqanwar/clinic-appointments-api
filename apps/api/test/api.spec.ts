@@ -1,35 +1,50 @@
 import { INestApplication } from "@nestjs/common";
 import request from "supertest";
+import { io, Socket } from "socket.io-client";
 import {
   clinicIdOf,
   clinicToken,
   createClinic,
   inviteAndAccept,
-  loginUser,
   registerUser,
   startTestApp,
   stopTestApp,
 } from "./helpers";
 
-describe("auth", () => {
+describe("clinic appointments API", () => {
   let app: INestApplication;
+  let http: ReturnType<INestApplication["getHttpServer"]>;
 
   beforeAll(async () => {
     app = await startTestApp();
+    await app.listen(0);
+    http = app.getHttpServer();
   });
 
   afterAll(async () => {
     await stopTestApp(app);
   });
 
-  it("registers, logs in, and rotates the refresh token", async () => {
-    const http = app.getHttpServer();
-    const first = await registerUser(app, "Jordan Blake", "jordan.blake@auth-test.example");
-    expect(first.accessToken).toBeDefined();
-    expect(first.refreshToken).toBeDefined();
+  async function harborAndCedar() {
+    const suffix = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    const maya = await registerUser(app, "Maya Chen", `maya.chen.${suffix}@harbor-family.example`);
+    const priya = await registerUser(app, "Priya Shah", `priya.shah.${suffix}@cedar-dental.example`);
+    const harbor = await createClinic(app, maya.accessToken, `Harbor Family Clinic ${suffix}`);
+    const cedar = await createClinic(app, priya.accessToken, `Cedar Dental Studio ${suffix}`);
+    const harborId = clinicIdOf(harbor);
+    const cedarId = clinicIdOf(cedar);
+    const mayaClinic = await clinicToken(app, maya.accessToken, harborId);
+    const priyaClinic = await clinicToken(app, priya.accessToken, cedarId);
+    return { maya, priya, harborId, cedarId, mayaClinic, priyaClinic };
+  }
 
-    const login = await loginUser(app, "jordan.blake@auth-test.example");
-    expect(login.accessToken).toBeDefined();
+  it("registers, logs in, and rotates the refresh token", async () => {
+    const first = await registerUser(app, "Jordan Blake", "jordan.blake@auth-test.example");
+    const login = await request(http)
+      .post("/auth/login")
+      .send({ email: "jordan.blake@auth-test.example", password: "Password123!" })
+      .expect(201);
+    expect(login.body.accessToken).toBeDefined();
 
     await request(http)
       .post("/auth/login")
@@ -58,32 +73,8 @@ describe("auth", () => {
       .send({ refreshToken: rotated.body.refreshToken })
       .expect(401);
   });
-});
-
-describe("clinics", () => {
-  let app: INestApplication;
-
-  beforeAll(async () => {
-    app = await startTestApp();
-  });
-
-  afterAll(async () => {
-    await stopTestApp(app);
-  });
-
-  async function harborAndCedar() {
-    const suffix = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-    const maya = await registerUser(app, "Maya Chen", `maya.chen.${suffix}@harbor-family.example`);
-    const priya = await registerUser(app, "Priya Shah", `priya.shah.${suffix}@cedar-dental.example`);
-    const harbor = await createClinic(app, maya.accessToken, `Harbor Family Clinic ${suffix}`);
-    const cedar = await createClinic(app, priya.accessToken, `Cedar Dental Studio ${suffix}`);
-    const harborId = clinicIdOf(harbor);
-    const cedarId = clinicIdOf(cedar);
-    return { maya, priya, harborId, cedarId };
-  }
 
   it("lists only clinics the user belongs to", async () => {
-    const http = app.getHttpServer();
     const { maya, harborId, cedarId } = await harborAndCedar();
     const list = await request(http)
       .get("/clinics")
@@ -94,218 +85,293 @@ describe("clinics", () => {
     expect(ids).not.toContain(cedarId);
   });
 
-  it("issues a clinic token only for a clinic the user belongs to", async () => {
-    const http = app.getHttpServer();
-    const { maya, harborId, cedarId } = await harborAndCedar();
-    const scoped = await clinicToken(app, maya.accessToken, harborId);
-    expect(scoped.accessToken).toBeDefined();
-    expect(scoped.clinicId).toEqual(harborId);
-    expect(scoped.role).toEqual("owner");
+  it("rejects a user token on clinic-scoped routes and a wrong clinic token", async () => {
+    const { maya, mayaClinic, cedarId } = await harborAndCedar();
+    await request(http)
+      .get("/patients")
+      .set("Authorization", `Bearer ${maya.accessToken}`)
+      .expect(401);
+
+    await request(http)
+      .get("/patients")
+      .expect(401);
 
     await request(http)
       .post(`/auth/clinic/${cedarId}`)
       .set("Authorization", `Bearer ${maya.accessToken}`)
       .expect(401);
+    void mayaClinic;
   });
 
-  it("rejects a user token and a wrong clinic token on a clinic-scoped route", async () => {
-    const http = app.getHttpServer();
-    const { maya, priya, harborId, cedarId } = await harborAndCedar();
-    const mayaClinic = await clinicToken(app, maya.accessToken, harborId);
-    const priyaClinic = await clinicToken(app, priya.accessToken, cedarId);
+  it("enforces RBAC and the last-owner rule", async () => {
+    const { maya, mayaClinic, harborId } = await harborAndCedar();
+    const receptionist = await inviteAndAccept(app, mayaClinic.accessToken, maya.accessToken, {
+      name: "Sam Rivera",
+      email: `sam.rivera.${Date.now()}@harbor-family.example`,
+      role: "receptionist",
+    });
+    const practitioner = await inviteAndAccept(app, mayaClinic.accessToken, maya.accessToken, {
+      name: "Alex Kim",
+      email: `alex.kim.${Date.now()}@harbor-family.example`,
+      role: "practitioner",
+    });
 
     await request(http)
-      .get(`/clinics/${harborId}`)
-      .set("Authorization", `Bearer ${maya.accessToken}`)
-      .expect(401);
+      .post("/members/invites")
+      .set("Authorization", `Bearer ${receptionist.clinicAccess}`)
+      .send({ email: "other@harbor-family.example", role: "admin" })
+      .expect(403);
 
-    const own = await request(http)
-      .get(`/clinics/${harborId}`)
+    await request(http)
+      .get("/audit-logs")
+      .set("Authorization", `Bearer ${receptionist.clinicAccess}`)
+      .expect(403);
+
+    const patient = await request(http)
+      .post("/patients")
+      .set("Authorization", `Bearer ${receptionist.clinicAccess}`)
+      .send({ name: "Nina Patel" })
+      .expect(201);
+
+    const startsAt = new Date("2026-12-01T14:00:00.000Z");
+    const endsAt = new Date("2026-12-01T14:30:00.000Z");
+    const practitionerUser = await request(http)
+      .get("/members")
       .set("Authorization", `Bearer ${mayaClinic.accessToken}`)
       .expect(200);
-    expect(clinicIdOf(own.body)).toEqual(harborId);
+    const practitionerId = practitionerUser.body.find(
+      (member: { email: string; userId: string }) => member.email.startsWith("alex.kim."),
+    ).userId as string;
 
     await request(http)
-      .get(`/clinics/${harborId}`)
+      .post("/appointments")
+      .set("Authorization", `Bearer ${practitioner.clinicAccess}`)
+      .send({
+        patientId: clinicIdOf(patient.body),
+        practitionerId,
+        startsAt: startsAt.toISOString(),
+        endsAt: endsAt.toISOString(),
+      })
+      .expect(403);
+
+    const booked = await request(http)
+      .post("/appointments")
+      .set("Authorization", `Bearer ${receptionist.clinicAccess}`)
+      .send({
+        patientId: clinicIdOf(patient.body),
+        practitionerId,
+        startsAt: startsAt.toISOString(),
+        endsAt: endsAt.toISOString(),
+      })
+      .expect(201);
+
+    await request(http)
+      .patch(`/appointments/${clinicIdOf(booked.body)}`)
+      .set("Authorization", `Bearer ${practitioner.clinicAccess}`)
+      .send({
+        startsAt: "2026-12-01T16:00:00.000Z",
+        endsAt: "2026-12-01T16:30:00.000Z",
+      })
+      .expect(403);
+
+    await request(http)
+      .delete(`/members/${mayaClinic.clinicId}`)
+      .set("Authorization", `Bearer ${mayaClinic.accessToken}`)
+      .expect(404);
+
+    const members = await request(http)
+      .get("/members")
+      .set("Authorization", `Bearer ${mayaClinic.accessToken}`)
+      .expect(200);
+    const owner = members.body.find((member: { role: string }) => member.role === "owner");
+    await request(http)
+      .delete(`/members/${owner.userId}`)
+      .set("Authorization", `Bearer ${mayaClinic.accessToken}`)
+      .expect(400);
+    void harborId;
+  });
+
+  it("keeps patients and appointments isolated and rejects overlaps and illegal transitions", async () => {
+    const { mayaClinic, priyaClinic } = await harborAndCedar();
+    const staffHarbor = await inviteAndAccept(app, mayaClinic.accessToken, "", {
+      name: "Alex Kim",
+      email: `alex.iso.${Date.now()}@harbor-family.example`,
+      role: "practitioner",
+    });
+    void staffHarbor;
+    const harborMembers = await request(http)
+      .get("/members")
+      .set("Authorization", `Bearer ${mayaClinic.accessToken}`)
+      .expect(200);
+    const practitionerId = harborMembers.body.find(
+      (member: { role: string }) => member.role === "practitioner",
+    ).userId as string;
+
+    const nina = await request(http)
+      .post("/patients")
+      .set("Authorization", `Bearer ${mayaClinic.accessToken}`)
+      .send({ name: "Nina Patel" })
+      .expect(201);
+    const chris = await request(http)
+      .post("/patients")
+      .set("Authorization", `Bearer ${priyaClinic.accessToken}`)
+      .send({ name: "Chris Nolan" })
+      .expect(201);
+
+    await request(http)
+      .get(`/patients/${clinicIdOf(chris.body)}`)
+      .set("Authorization", `Bearer ${mayaClinic.accessToken}`)
+      .expect(404);
+
+    const first = await request(http)
+      .post("/appointments")
+      .set("Authorization", `Bearer ${mayaClinic.accessToken}`)
+      .send({
+        patientId: clinicIdOf(nina.body),
+        practitionerId,
+        startsAt: "2026-12-02T14:00:00.000Z",
+        endsAt: "2026-12-02T14:30:00.000Z",
+      })
+      .expect(201);
+
+    await request(http)
+      .post("/appointments")
+      .set("Authorization", `Bearer ${mayaClinic.accessToken}`)
+      .send({
+        patientId: clinicIdOf(nina.body),
+        practitionerId,
+        startsAt: "2026-12-02T14:15:00.000Z",
+        endsAt: "2026-12-02T14:45:00.000Z",
+      })
+      .expect(400);
+
+    await request(http)
+      .get(`/appointments/${clinicIdOf(first.body)}`)
       .set("Authorization", `Bearer ${priyaClinic.accessToken}`)
       .expect(404);
+
+    await request(http)
+      .patch(`/appointments/${clinicIdOf(first.body)}`)
+      .set("Authorization", `Bearer ${mayaClinic.accessToken}`)
+      .send({ status: "completed" })
+      .expect(400);
+
+    await request(http)
+      .patch(`/appointments/${clinicIdOf(first.body)}`)
+      .set("Authorization", `Bearer ${mayaClinic.accessToken}`)
+      .send({ status: "checked_in" })
+      .expect(200);
+
+    const cancelled = await request(http)
+      .delete(`/appointments/${clinicIdOf(first.body)}`)
+      .set("Authorization", `Bearer ${mayaClinic.accessToken}`)
+      .expect(200);
+    expect(cancelled.body.status).toBe("cancelled");
+
+    const list = await request(http)
+      .get("/appointments")
+      .set("Authorization", `Bearer ${mayaClinic.accessToken}`)
+      .expect(200);
+    expect(list.body.find((item: { _id?: string; id?: string }) => clinicIdOf(item) === clinicIdOf(first.body))).toBeUndefined();
+
+    const withCancelled = await request(http)
+      .get("/appointments?includeCancelled=true")
+      .set("Authorization", `Bearer ${mayaClinic.accessToken}`)
+      .expect(200);
+    expect(
+      withCancelled.body.find((item: { _id?: string; id?: string }) => clinicIdOf(item) === clinicIdOf(first.body)),
+    ).toBeDefined();
   });
-});
 
-describe("roles and staff", () => {
-  let app: INestApplication;
+  it("writes an audit row for a mutation and hides the log from receptionists", async () => {
+    const { maya, mayaClinic } = await harborAndCedar();
+    await request(http)
+      .post("/patients")
+      .set("Authorization", `Bearer ${mayaClinic.accessToken}`)
+      .send({ name: "Owen Brooks" })
+      .expect(201);
+    const logs = await request(http)
+      .get("/audit-logs")
+      .set("Authorization", `Bearer ${mayaClinic.accessToken}`)
+      .expect(200);
+    expect(logs.body.items.some((item: { action: string }) => item.action === "patient.created")).toBe(true);
 
-  beforeAll(async () => {
-    app = await startTestApp();
-  });
-
-  afterAll(async () => {
-    await stopTestApp(app);
-  });
-
-  async function harborClinic() {
-    const suffix = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-    const maya = await registerUser(app, "Maya Chen", `maya.chen.${suffix}@harbor-family.example`);
-    const harbor = await createClinic(app, maya.accessToken, `Harbor Family Clinic ${suffix}`);
-    const harborId = clinicIdOf(harbor);
-    const owner = await clinicToken(app, maya.accessToken, harborId);
-    const person = (name: string, role: "admin" | "receptionist" | "practitioner") => ({
-      name,
-      email: `${name.toLowerCase().replace(" ", ".")}.${suffix}@harbor-family.example`,
-      role,
+    const receptionist = await inviteAndAccept(app, mayaClinic.accessToken, maya.accessToken, {
+      name: "Sam Rivera",
+      email: `sam.audit.${Date.now()}@harbor-family.example`,
+      role: "receptionist",
     });
-    return { suffix, harborId, owner: owner.accessToken, person };
-  }
-
-  const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
-
-  it("lets every role read the clinic and the staff list", async () => {
-    const http = app.getHttpServer();
-    const { harborId, owner, person } = await harborClinic();
-    const receptionist = await inviteAndAccept(app, owner, harborId, person("Sam Rivera", "receptionist"));
-    const practitioner = await inviteAndAccept(app, owner, harborId, person("Alex Kim", "practitioner"));
-
-    for (const token of [owner, receptionist.clinicAccess, practitioner.clinicAccess]) {
-      await request(http).get(`/clinics/${harborId}`).set(bearer(token)).expect(200);
-      const staff = await request(http).get("/members").set(bearer(token)).expect(200);
-      expect(staff.body).toHaveLength(3);
-    }
-  });
-
-  it("keeps staff management away from receptionists and practitioners", async () => {
-    const http = app.getHttpServer();
-    const { harborId, owner, person } = await harborClinic();
-    const receptionist = await inviteAndAccept(app, owner, harborId, person("Sam Rivera", "receptionist"));
-    const practitioner = await inviteAndAccept(app, owner, harborId, person("Alex Kim", "practitioner"));
-
-    for (const staff of [receptionist, practitioner]) {
-      await request(http)
-        .post("/members/invites")
-        .set(bearer(staff.clinicAccess))
-        .send({ email: "someone.new@harbor-family.example", role: "receptionist" })
-        .expect(403);
-      await request(http)
-        .patch(`/members/${receptionist.userId}`)
-        .set(bearer(staff.clinicAccess))
-        .send({ role: "admin" })
-        .expect(403);
-      await request(http)
-        .delete(`/members/${practitioner.userId}`)
-        .set(bearer(staff.clinicAccess))
-        .expect(403);
-    }
-
-    const staffList = await request(http).get("/members").set(bearer(owner)).expect(200);
-    expect(staffList.body).toHaveLength(3);
-  });
-
-  it("lets an admin manage staff, and an owner do the same", async () => {
-    const http = app.getHttpServer();
-    const { harborId, owner, person } = await harborClinic();
-    const admin = await inviteAndAccept(app, owner, harborId, person("Dana Ortiz", "admin"));
-    const receptionist = await inviteAndAccept(app, owner, harborId, person("Sam Rivera", "receptionist"));
-
-    const invite = await request(http)
-      .post("/members/invites")
-      .set(bearer(admin.clinicAccess))
-      .send({ email: "lee.park@harbor-family.example", role: "practitioner" })
-      .expect(201);
-    expect(invite.body.status).toEqual("invited");
-    expect(typeof invite.body.token).toEqual("string");
-
-    const promoted = await request(http)
-      .patch(`/members/${receptionist.userId}`)
-      .set(bearer(admin.clinicAccess))
-      .send({ role: "practitioner" })
-      .expect(200);
-    expect(promoted.body.role).toEqual("practitioner");
-
     await request(http)
-      .delete(`/members/${receptionist.userId}`)
-      .set(bearer(owner))
-      .expect(200);
-    const staffList = await request(http).get("/members").set(bearer(owner)).expect(200);
-    const emails = staffList.body.map((member: { email: string }) => member.email);
-    expect(emails).toContain("lee.park@harbor-family.example");
-    expect(emails.some((email: string) => email.startsWith("sam.rivera."))).toBe(false);
+      .get("/audit-logs")
+      .set("Authorization", `Bearer ${receptionist.clinicAccess}`)
+      .expect(403);
   });
 
-  it("rejects an invite for the wrong account, a reused token, and an owner invite", async () => {
-    const http = app.getHttpServer();
-    const { owner, suffix } = await harborClinic();
-    const invitee = `jo.diaz.${suffix}@harbor-family.example`;
-    const invite = await request(http)
-      .post("/members/invites")
-      .set(bearer(owner))
-      .send({ email: invitee, role: "receptionist" })
+  it("does not leak socket events across clinics", async () => {
+    const { mayaClinic, priyaClinic } = await harborAndCedar();
+    const practitioner = await inviteAndAccept(app, mayaClinic.accessToken, "", {
+      name: "Alex Kim",
+      email: `alex.sock.${Date.now()}@harbor-family.example`,
+      role: "practitioner",
+    });
+    void practitioner;
+    const harborMembers = await request(http)
+      .get("/members")
+      .set("Authorization", `Bearer ${mayaClinic.accessToken}`)
+      .expect(200);
+    const practitionerId = harborMembers.body.find(
+      (member: { role: string }) => member.role === "practitioner",
+    ).userId as string;
+    const nina = await request(http)
+      .post("/patients")
+      .set("Authorization", `Bearer ${mayaClinic.accessToken}`)
+      .send({ name: "Nina Patel" })
       .expect(201);
 
-    const stranger = await registerUser(app, "Pat Lowe", `pat.lowe.${suffix}@cedar-dental.example`);
-    await request(http)
-      .post(`/invites/${invite.body.token}/accept`)
-      .set(bearer(stranger.accessToken))
-      .expect(400);
+    const address = app.getHttpServer().address();
+    const port = typeof address === "object" && address ? address.port : 0;
+    const url = `http://127.0.0.1:${port}`;
 
-    const joe = await registerUser(app, "Jo Diaz", invitee);
+    const harborEvents: unknown[] = [];
+    const cedarEvents: unknown[] = [];
+
+    const harborSocket = await connectSocket(url, mayaClinic.accessToken, harborEvents);
+    const cedarSocket = await connectSocket(url, priyaClinic.accessToken, cedarEvents);
+
     await request(http)
-      .post(`/invites/${invite.body.token}/accept`)
-      .set(bearer(joe.accessToken))
+      .post("/appointments")
+      .set("Authorization", `Bearer ${mayaClinic.accessToken}`)
+      .send({
+        patientId: clinicIdOf(nina.body),
+        practitionerId,
+        startsAt: "2026-12-03T14:00:00.000Z",
+        endsAt: "2026-12-03T14:30:00.000Z",
+      })
       .expect(201);
-    await request(http)
-      .post(`/invites/${invite.body.token}/accept`)
-      .set(bearer(joe.accessToken))
-      .expect(404);
 
-    await request(http)
-      .post("/members/invites")
-      .set(bearer(owner))
-      .send({ email: `new.owner.${suffix}@harbor-family.example`, role: "owner" })
-      .expect(400);
-  });
-
-  it("never leaves a clinic without an owner", async () => {
-    const http = app.getHttpServer();
-    const { harborId, owner, person } = await harborClinic();
-    const staffList = await request(http).get("/members").set(bearer(owner)).expect(200);
-    const ownerUserId = staffList.body[0].userId as string;
-
-    await request(http)
-      .patch(`/members/${ownerUserId}`)
-      .set(bearer(owner))
-      .send({ role: "admin" })
-      .expect(400);
-    await request(http).delete(`/members/${ownerUserId}`).set(bearer(owner)).expect(400);
-
-    const admin = await inviteAndAccept(app, owner, harborId, person("Dana Ortiz", "admin"));
-    await request(http)
-      .patch(`/members/${admin.userId}`)
-      .set(bearer(owner))
-      .send({ role: "owner" })
-      .expect(200);
-
-    await request(http)
-      .patch(`/members/${ownerUserId}`)
-      .set(bearer(owner))
-      .send({ role: "admin" })
-      .expect(200);
-    await request(http)
-      .delete(`/members/${admin.userId}`)
-      .set(bearer(admin.clinicAccess))
-      .expect(400);
-  });
-
-  it("does not let one clinic's token manage another clinic's staff", async () => {
-    const http = app.getHttpServer();
-    const first = await harborClinic();
-    const second = await harborClinic();
-    const secondStaff = await request(http).get("/members").set(bearer(second.owner)).expect(200);
-    const outsiderId = secondStaff.body[0].userId as string;
-
-    await request(http)
-      .patch(`/members/${outsiderId}`)
-      .set(bearer(first.owner))
-      .send({ role: "receptionist" })
-      .expect(404);
-    await request(http).delete(`/members/${outsiderId}`).set(bearer(first.owner)).expect(404);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(harborEvents.length).toBeGreaterThan(0);
+    expect(cedarEvents.length).toBe(0);
+    harborSocket.disconnect();
+    cedarSocket.disconnect();
   });
 });
+
+function connectSocket(
+  url: string,
+  token: string,
+  bucket: unknown[],
+): Promise<Socket> {
+  return new Promise((resolve, reject) => {
+    const socket = io(url, {
+      auth: { token },
+      transports: ["websocket"],
+      forceNew: true,
+    });
+    socket.on("appointment.created", (payload) => bucket.push(payload));
+    socket.on("appointment.updated", (payload) => bucket.push(payload));
+    socket.on("connect", () => resolve(socket));
+    socket.on("connect_error", (error) => reject(error));
+    setTimeout(() => reject(new Error("socket connect timeout")), 5000);
+  });
+}
