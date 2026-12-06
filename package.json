@@ -2,7 +2,7 @@
   "name": "clinic-appointments-api",
   "private": true,
   "version": "0.1.0",
-  "description": "Multi-tenant NestJS API for clinic appointments.",
+  "description": "Multi-tenant NestJS API and small Next.js app for clinic appointments, with JWT auth, RBAC, tenant isolation, and Socket.IO live updates.",
   "license": "MIT",
   "engines": {
     "node": ">=24.9.0"
@@ -16,7 +16,8 @@
     "test": "npm run test -w apps/api",
     "test:api": "npm run test -w apps/api",
     "build": "npm run build --workspaces --if-present",
-    "start:api": "npm run start:dev -w apps/api"
+    "start:api": "npm run start:dev -w apps/api",
+    "start:web": "npm run dev -w apps/web"
   },
   "allowScripts": {
     "bcrypt@6.0.0": true,
