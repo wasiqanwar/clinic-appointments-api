@@ -18,6 +18,8 @@ export function applyTestEnv(overrides: Record<string, string> = {}): void {
   process.env.WEB_ORIGIN = "http://localhost:3001";
   process.env.LOG_LEVEL = "silent";
   process.env.NODE_ENV = "test";
+  process.env.AUTH_RATE_LIMIT = "50";
+  process.env.API_RATE_LIMIT = "1000";
   Object.assign(process.env, overrides);
 }
 

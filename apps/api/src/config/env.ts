@@ -49,6 +49,16 @@ export class EnvironmentVariables {
   @IsString()
   @IsOptional()
   NODE_ENV = "development";
+
+  @IsInt()
+  @Min(1)
+  @IsOptional()
+  AUTH_RATE_LIMIT = 5;
+
+  @IsInt()
+  @Min(1)
+  @IsOptional()
+  API_RATE_LIMIT = 100;
 }
 
 export function validateEnv(
