@@ -44,6 +44,13 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
             <Link href="/clinics" className="font-semibold">
               Clinic Board
             </Link>
+            {clinic ? (
+              <nav className="flex items-center gap-3 text-sm">
+                <Link className="hover:underline" href="/board">
+                  Today
+                </Link>
+              </nav>
+            ) : null}
           </div>
           <div className="flex items-center gap-3 text-sm">
             {clinic ? (
