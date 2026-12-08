@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
-import { useAuth } from "@/components/auth-provider";
+import { canManageStaff, useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 
@@ -41,7 +41,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
       <header className="border-b">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-3">
           <div className="flex items-center gap-4">
-            <Link href="/clinics" className="font-semibold">
+            <Link href="/board" className="font-semibold">
               Clinic Board
             </Link>
             {clinic ? (
@@ -52,6 +52,11 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
                 <Link className="hover:underline" href="/appointments">
                   Appointments
                 </Link>
+                {canManageStaff(clinic.role) ? (
+                  <Link className="hover:underline" href="/staff">
+                    Staff
+                  </Link>
+                ) : null}
               </nav>
             ) : null}
           </div>
