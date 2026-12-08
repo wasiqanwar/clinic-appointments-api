@@ -49,6 +49,9 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
                 <Link className="hover:underline" href="/board">
                   Today
                 </Link>
+                <Link className="hover:underline" href="/appointments">
+                  Appointments
+                </Link>
               </nav>
             ) : null}
           </div>
