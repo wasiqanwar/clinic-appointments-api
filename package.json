@@ -17,7 +17,9 @@
     "test:api": "npm run test -w apps/api",
     "build": "npm run build --workspaces --if-present",
     "start:api": "npm run start:dev -w apps/api",
-    "start:web": "npm run dev -w apps/web"
+    "start:web": "npm run dev -w apps/web",
+    "seed": "npm run seed -w apps/api",
+    "demo": "bash scripts/demo.sh"
   },
   "allowScripts": {
     "bcrypt@6.0.0": true,
