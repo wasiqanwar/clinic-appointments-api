@@ -146,3 +146,54 @@ stateDiagram-v2
 | /invite | Accept an invite |
 
 `/` redirects to `/board`.
+
+## Design decisions
+
+- **One repo, two apps.** The API and the web app live in one npm workspaces monorepo (`apps/api` and `apps/web`), so a change to a route and the page that calls it can ship in one commit. There is no shared package in v1.
+- **The clinic id comes from the token.** After sign in, `POST /auth/clinic/:clinicId` checks membership and issues a token that carries the clinic id and role. Clinic routes read the clinic from that token, never from the URL or body, so a caller cannot ask for another clinic's data by changing an id.
+- **Cross-tenant misses are `404`.** A record that belongs to another clinic looks the same as a record that does not exist, so the API does not confirm that it exists.
+- **A small role set.** Four roles (owner, admin, receptionist, practitioner) map to one permission list in code. That keeps the rules readable and easy to test, and the last owner of a clinic cannot be removed or demoted.
+- **Redis for limits, refresh tokens, and sockets.** Redis holds the rate limit counters and the rotating refresh tokens, and it backs the Socket.IO adapter so clinic rooms work across more than one API instance.
+- **Invites return a token.** There is no email service in v1. The invite response includes a token, the staff page shows it so it can be copied, and the accept invite page submits it.
+- **A small frontend.** The web app covers sign in, the clinic picker, the live board, appointments, and staff. It has no audit screen, and the audit log is available through `GET /audit-logs`.
+- **No payments.** This is in-clinic scheduling only. It has no online checkout, billing, or clinical notes.
+
+## Testing
+
+The API tests run with Jest, Supertest, and an in-memory MongoDB, and they need Redis (`TEST_REDIS_URL`). They cover:
+
+- registration, login, and refresh token rotation
+- clinics, so a user only sees clinics they belong to, and a token for one clinic is rejected on another
+- RBAC for each role, and the last-owner rule
+- patients and appointments isolated per clinic, overlapping bookings rejected, and illegal status changes rejected
+- an audit row for a change, and the audit log hidden from receptionists
+- a socket client in one clinic that does not receive events from another clinic
+- the auth rate limit returning `429`
+- a unit test for the status transitions
+
+```bash
+npm test
+```
+
+GitHub Actions runs lint, typecheck, and the API tests on pull requests and pushes to `main`, with a Redis service.
+
+## What I would add next
+
+- Email invites instead of a copied token
+- An audit screen in the web app
+- Filters and pagination on more list routes
+- Rooms or recurring visits
+
+## Deployment
+
+The demo is not deployed yet. The repo has config for it:
+
+- **API on Render.** `render.yaml` defines one Docker web service for the API with a `/health` check. It generates the two JWT secrets. You set `MONGODB_URI`, `REDIS_URL`, and `WEB_ORIGIN` yourself, because the blueprint does not create a database or a Redis instance.
+- **Web on Vercel.** Import the repo with `apps/web` as the root directory. `apps/web/vercel.json` sets the Next.js framework. Set `NEXT_PUBLIC_API_URL` to the public API URL.
+- **Wiring.** `WEB_ORIGIN` on the API must match the Vercel URL for CORS, and `NEXT_PUBLIC_API_URL` on the web app must match the Render URL.
+
+## Stack
+
+NestJS, TypeScript, MongoDB with Mongoose, Redis, Socket.IO, JWT, Swagger, Jest, Next.js, Tailwind CSS, shadcn/ui, TanStack Query, React Hook Form, Docker Compose, and GitHub Actions.
+
+Licensed under the MIT License. See [LICENSE](LICENSE).
