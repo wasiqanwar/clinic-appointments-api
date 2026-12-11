@@ -2,7 +2,7 @@ services:
   - type: web
     name: clinic-appointments-api
     runtime: docker
-    plan: starter
+    plan: free
     dockerfilePath: ./apps/api/Dockerfile
     dockerContext: .
     healthCheckPath: /health
